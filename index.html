@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quokka Goods (Training Demo)</title>
+<style>
+  :root { --bg:#faf7f2; --ink:#2b2b2b; --accent:#d9692b; --card:#fff; --line:#e6dfd3; --ok:#1f7a4d; --bad:#b3261e; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,-apple-system,Segoe UI,sans-serif; background:var(--bg); color:var(--ink); }
+  .banner { background:#222; color:#ffd; text-align:center; padding:8px 12px; font-size:14px; }
+  header { display:flex; justify-content:space-between; align-items:center; padding:16px 24px; border-bottom:1px solid var(--line); background:#fff; }
+  header h1 { margin:0; font-size:22px; color:var(--accent); }
+  button { cursor:pointer; border:0; border-radius:8px; padding:10px 16px; font-size:15px; background:var(--accent); color:#fff; }
+  button.secondary { background:#eee; color:var(--ink); }
+  main { max-width:960px; margin:24px auto; padding:0 16px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(210px,1fr)); gap:16px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; text-align:center; }
+  .emoji { font-size:64px; }
+  .price { font-size:20px; font-weight:700; margin:8px 0; }
+  table { width:100%; border-collapse:collapse; background:#fff; border:1px solid var(--line); border-radius:8px; }
+  td,th { padding:10px; border-bottom:1px solid var(--line); text-align:left; }
+  .hidden { display:none; }
+  .msg { padding:14px; border-radius:8px; margin:16px 0; }
+  .msg.win { background:#e6f6ec; border:1px solid var(--ok); color:var(--ok); }
+  .msg.block { background:#fdecea; border:1px solid var(--bad); color:var(--bad); }
+  .msg.normal { background:#eef; border:1px solid #99c; }
+  footer { max-width:960px; margin:40px auto; padding:0 16px; font-size:13px; color:#666; }
+  label.toggle { display:inline-flex; gap:8px; align-items:center; }
+</style>
+</head>
+<body>
+<div class="banner">⚠️ Training simulation: fictional store, no real payments. Never enter real personal information.</div>
+<header>
+  <h1>🐨 Quokka Goods</h1>
+  <button class="secondary" onclick="showView('cart')">Cart (<span id="cartCount">0</span>)</button>
+</header>
+
+<main>
+  <!-- SHOP VIEW -->
+  <section id="view-shop">
+    <h2>Today's Deals</h2>
+    <div class="grid" id="productGrid"></div>
+  </section>
+
+  <!-- CART / CHECKOUT VIEW -->
+  <section id="view-cart" class="hidden">
+    <h2>Your Cart</h2>
+    <form id="checkoutForm" onsubmit="return placeOrder(event)">
+      <table>
+        <thead><tr><th>Item</th><th>Price</th></tr></thead>
+        <tbody id="cartBody"></tbody>
+        <tfoot><tr><th>Total</th><th id="cartTotal">$0.00</th></tr></tfoot>
+      </table>
+      <p>
+        <label>Name (use a nickname): <input name="customer" value="Student" maxlength="30"></label>
+      </p>
+      <button type="submit">Place order</button>
+      <button type="button" class="secondary" onclick="showView('shop')">Keep shopping</button>
+    </form>
+  </section>
+
+  <!-- RECEIPT VIEW -->
+  <section id="view-receipt" class="hidden">
+    <h2>Order Confirmation</h2>
+    <div id="receiptBox"></div>
+    <button onclick="resetShop()">Back to the store</button>
+  </section>
+</main>
+
+<footer>
+  <label class="toggle"><input type="checkbox" id="secureMode"> Secure mode (instructor: shows the fix)</label>
+</footer>
+
+<script>
+/* ---------- "SERVER" SIDE (simulated) ----------
+   In a real shop this code would live on a remote server. */
+const SERVER_CATALOG = {
+  p1: { name: "Wireless Headphones", price: 199.00 },
+  p2: { name: "Trail Sneakers",      price: 129.00 },
+  p3: { name: "Canvas Backpack",     price:  89.00 },
+  p4: { name: "Smart Watch",         price: 249.00 },
+};
+
+function serverProcessOrder(order, secure) {
+  let charged = 0, real = 0;
+  for (const item of order.items) {
+    const catalogPrice = SERVER_CATALOG[item.id].price;
+    real += catalogPrice;
+    // VULNERABLE: trusts the price sent by the browser.
+    // SECURE: ignores it and looks up the real price.
+    charged += secure ? catalogPrice : Number(item.price);
+  }
+  return { charged, real, tampered: charged !== real };
+}
+
+/* ---------- "BROWSER" SIDE ---------- */
+let cart = [];
+
+const money = n => "$" + Number(n).toFixed(2);
+
+function renderProducts() {
+  const grid = document.getElementById("productGrid");
+  const emojis = { p1:"🎧", p2:"👟", p3:"🎒", p4:"⌚" };
+  grid.innerHTML = Object.entries(SERVER_CATALOG).map(([id,p]) => `
+    <form class="card" onsubmit="return addToCart(event)">
+      <div class="emoji">${emojis[id]}</div>
+      <div>${p.name}</div>
+      <div class="price">${money(p.price)}</div>
+      <input type="hidden" name="id" value="${id}">
+      <input type="hidden" name="name" value="${p.name}">
+      <input type="hidden" name="price" value="${p.price.toFixed(2)}">
+      <button type="submit">Add to cart</button>
+    </form>`).join("");
+}
+
+function addToCart(e) {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  cart.push({ id: f.get("id"), name: f.get("name"), price: f.get("price") });
+  updateCount();
+  return false;
+}
+
+function updateCount() { document.getElementById("cartCount").textContent = cart.length; }
+
+function renderCart() {
+  const body = document.getElementById("cartBody");
+  if (!cart.length) { body.innerHTML = `<tr><td colspan="2">Your cart is empty.</td></tr>`; }
+  else {
+    body.innerHTML = cart.map((it,i) => `
+      <tr>
+        <td>${it.name}</td>
+        <td>${money(it.price)}
+          <input type="hidden" name="item_${i}_id" value="${it.id}">
+          <input type="hidden" name="item_${i}_price" value="${it.price}">
+        </td>
+      </tr>`).join("");
+  }
+  document.getElementById("cartTotal").textContent = money(cart.reduce((s,i)=>s+Number(i.price),0));
+}
+
+function placeOrder(e) {
+  e.preventDefault();
+  if (!cart.length) return false;
+  const f = new FormData(e.target);
+  const order = { customer: f.get("customer"), items: cart.map((it,i) => ({
+    id: f.get(`item_${i}_id`), price: f.get(`item_${i}_price`) })) };
+
+  const secure = document.getElementById("secureMode").checked;
+  const r = serverProcessOrder(order, secure);
+  const box = document.getElementById("receiptBox");
+
+  let verdict = `<div class="msg normal">Order placed normally. You were charged <b>${money(r.charged)}</b>.</div>`;
+  if (r.tampered && !secure) {
+    verdict = `<div class="msg win">🎉 <b>Price tampering succeeded!</b> The items are worth ${money(r.real)} but you were charged <b>${money(r.charged)}</b>.
+      <br>The store trusted a price sent by <i>your</i> browser, which you control.</div>`;
+  } else if (secure) {
+    const sent = order.items.reduce((s,i)=>s+Number(i.price),0);
+    verdict = (sent !== r.real)
+      ? `<div class="msg block">🛡️ <b>Tampering blocked.</b> Your browser claimed ${money(sent)}, but the server ignored it and charged the real price: <b>${money(r.charged)}</b>.</div>`
+      : `<div class="msg normal">Secure mode: the server looked up the real price (${money(r.charged)}).</div>`;
+  }
+  box.innerHTML = `<p>Thanks, ${String(order.customer).replace(/[<>&]/g,"")}! (No real purchase was made.)</p>${verdict}`;
+  showView("receipt");
+  return false;
+}
+
+function resetShop() { cart = []; updateCount(); showView("shop"); }
+
+function showView(v) {
+  for (const id of ["shop","cart","receipt"])
+    document.getElementById("view-"+id).classList.toggle("hidden", id !== v);
+  if (v === "cart") renderCart();
+}
+
+renderProducts();
+</script>
+</body>
+</html>
