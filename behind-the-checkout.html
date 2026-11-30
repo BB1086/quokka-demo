@@ -1,0 +1,447 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Behind the Checkout (Training Activity)</title>
+<style>
+  :root { --bg:#faf7f2; --ink:#2b2b2b; --accent:#d9692b; --card:#fff; --line:#e6dfd3; --ok:#1f7a4d; --bad:#b3261e; --warn:#a15c00; --muted:#777; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,-apple-system,Segoe UI,sans-serif; background:var(--bg); color:var(--ink); line-height:1.45; }
+  .banner { background:#222; color:#ffd; text-align:center; padding:8px 12px; font-size:14px; }
+  header { padding:16px 24px; border-bottom:1px solid var(--line); background:#fff; }
+  header h1 { margin:0; font-size:22px; color:var(--accent); }
+  header p { margin:6px 0 0; color:var(--muted); }
+  main { max-width:1100px; margin:20px auto; padding:0 16px; display:grid; gap:16px; }
+  .panel { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; }
+  h2 { margin:0 0 10px; font-size:18px; }
+  label { display:inline-flex; flex-direction:column; font-size:13px; color:var(--muted); gap:4px; margin-right:12px; }
+  select, input[type=number] { padding:8px; border:1px solid var(--line); border-radius:6px; font-size:15px; }
+  button { cursor:pointer; border:0; border-radius:8px; padding:10px 16px; font-size:15px; background:var(--accent); color:#fff; }
+  button:disabled { opacity:.4; cursor:default; }
+  button.secondary { background:#eee; color:var(--ink); }
+  .controls { display:flex; flex-wrap:wrap; align-items:flex-end; gap:8px; }
+  .hint { font-size:13px; color:var(--muted); margin-top:8px; }
+  .flow { display:grid; grid-template-columns:260px 1fr; gap:16px; }
+  @media (max-width:760px){ .flow { grid-template-columns:1fr; } }
+  .stages { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:8px; }
+  .stage { border:2px solid var(--line); border-radius:10px; padding:10px 12px; background:#fff; cursor:pointer; font-size:14px; }
+  .stage small { display:block; color:var(--muted); }
+  .stage.pending { opacity:.45; cursor:default; }
+  .stage.done { border-color:var(--ok); }
+  .stage.fail { border-color:var(--bad); }
+  .stage.warn { border-color:var(--warn); }
+  .stage.current { background:#fff6ee; box-shadow:0 0 0 3px #f3d2bb; }
+  .detail h3 { margin:0 0 6px; }
+  .detail .tag { display:inline-block; font-size:12px; padding:2px 8px; border-radius:10px; margin-left:6px; color:#fff; }
+  .tag.ok { background:var(--ok); } .tag.fail { background:var(--bad); } .tag.warn { background:var(--warn); }
+  pre { background:#1e1e1e; color:#e8e8e8; padding:12px; border-radius:8px; overflow:auto; font-size:13px; white-space:pre-wrap; margin:8px 0; }
+  .analogy { background:#eef; border-left:4px solid #99c; padding:8px 12px; border-radius:4px; margin:8px 0; font-size:14px; }
+  .result { padding:12px; border-radius:8px; margin-top:12px; }
+  .result.ok { background:#e6f6ec; border:1px solid var(--ok); }
+  .result.fail { background:#fdecea; border:1px solid var(--bad); }
+  .result.warn { background:#fff4e0; border:1px solid var(--warn); }
+  .dbs { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  @media (max-width:760px){ .dbs { grid-template-columns:1fr; } }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  td,th { padding:6px 8px; border-bottom:1px solid var(--line); text-align:left; }
+  th { color:var(--muted); font-weight:600; }
+  tr.changed td { background:#fff3c4; }
+  .q { margin:14px 0; }
+  .q p { margin:0 0 6px; font-weight:600; }
+  .q label { flex-direction:row; align-items:center; font-size:15px; color:var(--ink); margin:2px 0; display:flex; }
+  .fb { font-size:14px; margin-top:4px; }
+  .fb.ok { color:var(--ok); } .fb.bad { color:var(--bad); }
+</style>
+</head>
+<body>
+<div class="banner">⚠️ Training simulation: nothing here is real. No real payments, databases, or servers are involved.</div>
+<header>
+  <h1>🐨 Behind the Checkout</h1>
+  <p>When you click "Buy," a lot happens that you never see. Place an order below and follow it through the backend, one step at a time.</p>
+</header>
+
+<main>
+  <section class="panel">
+    <h2>1. Place an order</h2>
+    <div class="controls">
+      <label>Product
+        <select id="product"></select>
+      </label>
+      <label>Quantity
+        <input type="number" id="qty" min="1" max="10" value="1" style="width:80px">
+      </label>
+      <label>Scenario
+        <select id="scenario">
+          <option value="normal">Everything goes right</option>
+          <option value="nostock">Not enough stock</option>
+          <option value="declined">Card gets declined</option>
+          <option value="tampered">Customer tampers with the price</option>
+        </select>
+      </label>
+      <label style="flex-direction:row;align-items:center;gap:6px;color:var(--ink)">
+        <input type="checkbox" id="validate" checked> Server double-checks prices
+      </label>
+      <button id="placeBtn" onclick="startOrder()">Place order</button>
+      <button class="secondary" onclick="resetAll()">Reset everything</button>
+    </div>
+    <div class="hint">Try each scenario. The "double-checks prices" box only matters for the tampering scenario.</div>
+  </section>
+
+  <section class="panel">
+    <h2>2. Follow the order through the backend</h2>
+    <div class="flow">
+      <ol class="stages" id="stages"></ol>
+      <div class="detail" id="detail">
+        <p style="color:var(--muted)">Place an order above to begin. You'll see each stage light up here, with what it does, an everyday analogy, and the data being passed around.</p>
+      </div>
+    </div>
+    <p style="margin-top:12px">
+      <button id="nextBtn" onclick="nextStep()" disabled>Next step →</button>
+    </p>
+  </section>
+
+  <section class="panel">
+    <h2>3. Watch the database change</h2>
+    <div class="dbs">
+      <div>
+        <strong>products</strong> table
+        <table><thead><tr><th>id</th><th>name</th><th>price</th><th>stock</th></tr></thead><tbody id="dbProducts"></tbody></table>
+      </div>
+      <div>
+        <strong>orders</strong> table
+        <table><thead><tr><th>order</th><th>product</th><th>qty</th><th>charged</th></tr></thead><tbody id="dbOrders"></tbody></table>
+      </div>
+    </div>
+    <div class="hint">Rows highlight when the backend changes them. Failed orders leave the database untouched.</div>
+  </section>
+
+  <section class="panel">
+    <h2>4. Check your understanding</h2>
+    <div id="quiz"></div>
+    <button onclick="checkQuiz()">Check answers</button>
+  </section>
+</main>
+
+<script>
+const FRESH_PRODUCTS = [
+  { id:"p1", name:"Wireless Headphones", price:199.00, stock:3 },
+  { id:"p2", name:"Trail Sneakers",      price:129.00, stock:5 },
+  { id:"p3", name:"Canvas Backpack",     price: 89.00, stock:2 },
+  { id:"p4", name:"Smart Watch",         price:249.00, stock:4 },
+];
+let products = JSON.parse(JSON.stringify(FRESH_PRODUCTS));
+let orders = [];
+let nextOrderId = 1001;
+let changedProduct = null, changedOrder = null;
+
+let plan = [];       // stage results for the current order
+let step = -1;       // index of the stage being shown
+let failedAt = -1;
+
+const money = n => "$" + Number(n).toFixed(2);
+const $ = id => document.getElementById(id);
+
+const STAGES = [
+  "Browser sends the request",
+  "Web server receives it",
+  "Validation checks",
+  "Payment gateway",
+  "Database is updated",
+  "Confirmation & shipping",
+];
+const SUBTITLES = [
+  "The \"front end\" talks to the back end",
+  "Who are you? Where does this go?",
+  "Is this order allowed?",
+  "Where the money moves",
+  "The order is recorded",
+  "Telling everyone it's done",
+];
+
+function init() {
+  $("product").innerHTML = products.map(p => `<option value="${p.id}">${p.name} (${money(p.price)})</option>`).join("");
+  renderDB();
+  renderStages();
+  renderQuiz();
+}
+
+function renderDB() {
+  $("dbProducts").innerHTML = products.map(p =>
+    `<tr class="${p.id===changedProduct?'changed':''}"><td>${p.id}</td><td>${p.name}</td><td>${money(p.price)}</td><td>${p.stock}</td></tr>`).join("");
+  $("dbOrders").innerHTML = orders.length
+    ? orders.map(o => `<tr class="${o.id===changedOrder?'changed':''}"><td>#${o.id}</td><td>${o.product}</td><td>${o.qty}</td><td>${money(o.charged)}</td></tr>`).join("")
+    : `<tr><td colspan="4" style="color:var(--muted)">No orders yet</td></tr>`;
+}
+
+function renderStages() {
+  $("stages").innerHTML = STAGES.map((name,i) => {
+    let cls = "pending";
+    if (plan.length) {
+      if (i < step) cls = plan[i].status === "fail" ? "fail" : plan[i].status === "warn" ? "warn" : "done";
+      else if (i === step) cls = "current " + (plan[i].status==="fail"?"fail":plan[i].status==="warn"?"warn":"");
+      else cls = "pending";
+    }
+    const clickable = plan.length && i <= step ? `onclick="showStage(${i})"` : "";
+    return `<li class="stage ${cls}" ${clickable}><b>${i+1}. ${name}</b><small>${SUBTITLES[i]}</small></li>`;
+  }).join("");
+}
+
+function startOrder() {
+  const prod = products.find(p => p.id === $("product").value);
+  const scenario = $("scenario").value;
+  let qty = Math.max(1, Math.min(10, parseInt($("qty").value) || 1));
+  if (scenario === "nostock") qty = prod.stock + 1;
+  $("qty").value = qty;
+  const validate = $("validate").checked;
+  changedProduct = null; changedOrder = null; renderDB();
+
+  const sentPrice = scenario === "tampered" ? 0.01 : prod.price;
+  const session = "sess_8f3a21";
+  plan = []; failedAt = -1;
+
+  // Stage 1
+  plan.push({
+    status:"ok",
+    title:"The browser sends a request",
+    plain:`When you click "Place order," your browser packages the order into an HTTP request and sends it over the internet to the store's server. This is the last thing the front end does.`,
+    analogy:`Like filling out an order form and handing it to the cashier. You don't see the kitchen, you just hand over the paper.`,
+    data:`POST /api/orders HTTP/1.1
+Host: shop.example
+Cookie: session=${session}
+Content-Type: application/json
+
+{
+  "productId": "${prod.id}",
+  "quantity": ${qty},
+  "price": ${sentPrice.toFixed(2)},
+  "paymentToken": "tok_demo_4242"
+}`,
+    note: scenario === "tampered" ? `Notice the "price" field: the customer edited it before sending. The browser can send anything, because the customer controls the browser.` : ""
+  });
+
+  // Stage 2
+  plan.push({
+    status:"ok",
+    title:"The web server receives it",
+    plain:`The server reads the request and works out who sent it by checking the session cookie. Then it routes the request to the right piece of code (here, the one that creates orders).`,
+    analogy:`Like a receptionist checking your ID badge, then sending you to the correct department.`,
+    data:`session lookup: ${session}  →  user #204 (logged in)
+route matched:  POST /api/orders  →  createOrder()
+rate limit:     3 requests this minute (limit 20)  OK`,
+    note:""
+  });
+
+  // Stage 3 validation
+  const mismatch = sentPrice !== prod.price;
+  let s3 = { title:"Validation checks", analogy:`Like a cashier checking the price tag against the register, and the stockroom to see if the item exists.` };
+  if (qty > prod.stock) {
+    s3.status = "fail"; failedAt = 2;
+    s3.plain = `The server looks in the database and finds there isn't enough stock. It stops here: no payment, no order.`;
+    s3.data = `SELECT price, stock FROM products WHERE id = '${prod.id}';
+→ price: ${prod.price.toFixed(2)}, stock: ${prod.stock}
+
+requested ${qty} > in stock ${prod.stock}  →  REJECT
+response: 409 Conflict { "error": "Not enough stock" }`;
+    s3.note = "";
+  } else if (mismatch && validate) {
+    s3.status = "ok";
+    s3.plain = `The server doesn't trust the price the browser sent. It looks up the real price in its own database and uses that instead.`;
+    s3.data = `SELECT price, stock FROM products WHERE id = '${prod.id}';
+→ price: ${prod.price.toFixed(2)}, stock: ${prod.stock}
+
+browser claimed price ${sentPrice.toFixed(2)} ≠ database price ${prod.price.toFixed(2)}
+→ IGNORE browser value, USE ${prod.price.toFixed(2)}`;
+    s3.note = `🛡️ This is the fix for the vulnerability from the Quokka Goods exercise: never trust data that comes from the user's browser.`;
+  } else if (mismatch && !validate) {
+    s3.status = "warn";
+    s3.plain = `This server only checks that the item exists and is in stock. It never compares the price the browser sent against the real one.`;
+    s3.data = `SELECT stock FROM products WHERE id = '${prod.id}';
+→ stock: ${prod.stock}   OK
+(price not checked, using the value from the request: ${sentPrice.toFixed(2)})`;
+    s3.note = `⚠️ This is the vulnerability. The server trusted the price from the browser.`;
+  } else {
+    s3.status = "ok";
+    s3.plain = `The server checks the real price and stock in its own database and makes sure the request matches.`;
+    s3.data = `SELECT price, stock FROM products WHERE id = '${prod.id}';
+→ price: ${prod.price.toFixed(2)}, stock: ${prod.stock}
+
+price matches, stock sufficient (${qty} ≤ ${prod.stock})  →  OK`;
+    s3.note = "";
+  }
+  plan.push(s3);
+
+  const chargePrice = (mismatch && validate) ? prod.price : sentPrice;
+  const total = chargePrice * qty;
+
+  // Stage 4 payment
+  let s4 = { title:"Payment gateway", analogy:`Like the card machine: the store sends the amount, the bank says yes or no. The store never needs to see your actual card details.` };
+  if (failedAt >= 0) {
+    s4.status = "pending";
+  } else if (scenario === "declined") {
+    s4.status = "fail"; failedAt = 3;
+    s4.plain = `The server asks a separate payment company to charge the card. The bank says no. The server stops and does not create an order.`;
+    s4.data = `POST https://gateway.example/v1/charges
+{ "amount": ${Math.round(total*100)}, "currency": "usd", "token": "tok_demo_4242" }
+
+← 402 { "status": "declined", "reason": "insufficient_funds" }`;
+    s4.note = "";
+  } else {
+    s4.status = mismatch && !validate ? "warn" : "ok";
+    s4.plain = `The server sends the amount and a one-time payment token to a payment gateway. The gateway talks to the card network and replies approved or declined. Real stores use a gateway so they never store card numbers themselves.`;
+    s4.data = `POST https://gateway.example/v1/charges
+{ "amount": ${Math.round(total*100)}, "currency": "usd", "token": "tok_demo_4242" }
+
+← 200 { "status": "approved", "chargeId": "ch_${nextOrderId}" }`;
+    s4.note = (mismatch && !validate) ? `⚠️ The gateway charged ${money(total)} because that's the amount the server asked for. The gateway can't know the price was wrong.` : "";
+  }
+  plan.push(s4);
+
+  // Stage 5 DB
+  let s5 = { title:"Database is updated", analogy:`Like writing the sale in the ledger and crossing items off the shelf inventory.` };
+  if (failedAt >= 0) {
+    s5.status = "pending";
+  } else {
+    s5.status = mismatch && !validate ? "warn" : "ok";
+    s5.plain = `Only after payment succeeds does the server record the order and reduce stock. These two writes happen together in a "transaction," so the database never ends up with one but not the other.`;
+    s5.data = `BEGIN;
+INSERT INTO orders (id, user_id, product_id, qty, charged)
+  VALUES (${nextOrderId}, 204, '${prod.id}', ${qty}, ${total.toFixed(2)});
+UPDATE products SET stock = stock - ${qty} WHERE id = '${prod.id}';
+COMMIT;`;
+    s5.note = "";
+  }
+  plan.push(s5);
+
+  // Stage 6
+  let s6 = { title:"Confirmation & shipping", analogy:`Like the receipt printing while someone in the back starts packing your box.` };
+  if (failedAt >= 0) {
+    s6.status = "pending";
+  } else {
+    s6.status = mismatch && !validate ? "warn" : "ok";
+    s6.plain = `The server replies to your browser, and it also kicks off background jobs: a confirmation email, a message to the warehouse, and an entry in the shipping system.`;
+    s6.data = `→ email queue:      "Order #${nextOrderId} confirmed" to user #204
+→ warehouse system: pick ${qty} × ${prod.id}
+response: 201 Created { "orderId": ${nextOrderId}, "total": ${total.toFixed(2)} }`;
+    s6.note = "";
+  }
+  plan.push(s6);
+
+  // stash context for finishing
+  plan.meta = { prod, qty, total, mismatch, validate, scenario };
+  step = 0;
+  $("placeBtn").disabled = true;
+  $("nextBtn").disabled = false;
+  $("nextBtn").textContent = "Next step →";
+  renderStages();
+  showStage(0);
+}
+
+function showStage(i) {
+  const s = plan[i];
+  if (!s) return;
+  const label = s.status === "fail" ? ["fail","Stopped here"] : s.status === "warn" ? ["warn","Problem"] : ["ok","OK"];
+  let html = `<h3>${i+1}. ${s.title}<span class="tag ${label[0]}">${label[1]}</span></h3>
+    <p>${s.plain}</p>
+    <div class="analogy">💡 ${s.analogy}</div>
+    <pre>${s.data.replace(/</g,"&lt;")}</pre>`;
+  if (s.note) html += `<p><b>${s.note}</b></p>`;
+  if (i === step && (s.status === "fail" || i === plan.length-1)) html += finishHtml();
+  $("detail").innerHTML = html;
+}
+
+function finishHtml() {
+  const m = plan.meta;
+  if (failedAt === 2) return `<div class="result fail"><b>What the customer sees:</b> "Sorry, not enough stock." Nothing was charged and the database is unchanged.</div>`;
+  if (failedAt === 3) return `<div class="result fail"><b>What the customer sees:</b> "Your card was declined." Stock was not touched and no order was saved.</div>`;
+  if (m.mismatch && !m.validate) return `<div class="result warn"><b>Result:</b> Order #${nextOrderId} saved, but the customer was charged ${money(m.total)} for something worth ${money(m.prod.price*m.qty)}. A server that trusts the browser can be cheated.</div>`;
+  if (m.mismatch && m.validate) return `<div class="result ok"><b>Result:</b> Order #${nextOrderId} saved at the correct price (${money(m.total)}). The tampering attempt was ignored.</div>`;
+  return `<div class="result ok"><b>Result:</b> Order #${nextOrderId} saved and confirmed for ${money(m.total)}.</div>`;
+}
+
+function nextStep() {
+  if (step < 0) return;
+  const last = failedAt >= 0 ? failedAt : plan.length - 1;
+  if (step < last) {
+    step++;
+    // apply DB changes when stage 5 is reached
+    if (step === 4 && failedAt < 0) applyDB();
+    renderStages();
+    showStage(step);
+    if (step === last) finishOrder();
+  }
+}
+
+function applyDB() {
+  const m = plan.meta;
+  const p = products.find(x => x.id === m.prod.id);
+  p.stock -= m.qty;
+  orders.push({ id: nextOrderId, product: p.name, qty: m.qty, charged: m.total });
+  changedProduct = p.id; changedOrder = nextOrderId;
+  renderDB();
+}
+
+function finishOrder() {
+  if (failedAt < 0) { /* DB already applied at stage 5 */ }
+  if (failedAt < 0) nextOrderId++;
+  $("nextBtn").disabled = true;
+  $("placeBtn").disabled = false;
+  // result block is shown by showStage for last stage; refresh with updated order id handling
+  const s = plan[step];
+  // rebuild detail with correct order number (nextOrderId was incremented)
+  if (failedAt < 0) {
+    const m = plan.meta;
+    const idShown = nextOrderId - 1;
+    let r;
+    if (m.mismatch && !m.validate) r = `<div class="result warn"><b>Result:</b> Order #${idShown} saved, but the customer was charged ${money(m.total)} for something worth ${money(m.prod.price*m.qty)}. A server that trusts the browser can be cheated.</div>`;
+    else if (m.mismatch && m.validate) r = `<div class="result ok"><b>Result:</b> Order #${idShown} saved at the correct price (${money(m.total)}). The tampering attempt was ignored.</div>`;
+    else r = `<div class="result ok"><b>Result:</b> Order #${idShown} saved and confirmed for ${money(m.total)}.</div>`;
+    const label = s.status === "warn" ? ["warn","Problem"] : ["ok","OK"];
+    $("detail").innerHTML = `<h3>${step+1}. ${s.title}<span class="tag ${label[0]}">${label[1]}</span></h3>
+      <p>${s.plain}</p><div class="analogy">💡 ${s.analogy}</div>
+      <pre>${s.data.replace(/</g,"&lt;")}</pre>${s.note?`<p><b>${s.note}</b></p>`:""}${r}`;
+  }
+}
+
+function resetAll() {
+  products = JSON.parse(JSON.stringify(FRESH_PRODUCTS));
+  orders = []; nextOrderId = 1001; changedProduct = null; changedOrder = null;
+  plan = []; step = -1; failedAt = -1;
+  $("placeBtn").disabled = false; $("nextBtn").disabled = true;
+  $("detail").innerHTML = `<p style="color:var(--muted)">Place an order above to begin.</p>`;
+  renderDB(); renderStages();
+}
+
+/* ---------- Quiz ---------- */
+const QUIZ = [
+  { q:"Why does the server look up the price in its own database instead of using the price in the request?",
+    a:["It's faster","The browser is controlled by the customer, so its data can't be trusted","Databases are more colorful"], c:1,
+    why:"Anything coming from the browser can be changed by the person using it, so the server must check against its own records." },
+  { q:"Why do stores use a separate payment gateway?",
+    a:["So the store never has to handle or store the customer's card number","Because databases can't store money","To make websites load faster"], c:0,
+    why:"A gateway handles the sensitive card details, which reduces the damage if the store itself is ever breached." },
+  { q:"In the demo, why does the database only change AFTER the payment succeeds?",
+    a:["Databases are slow","So a failed or declined order doesn't leave behind a fake order or missing stock","It's just a coincidence"], c:1,
+    why:"Order of operations matters: recording an order that was never paid for would create inconsistent data." },
+];
+function renderQuiz() {
+  $("quiz").innerHTML = QUIZ.map((x,i) => `
+    <div class="q"><p>${i+1}. ${x.q}</p>
+    ${x.a.map((t,j)=>`<label><input type="radio" name="q${i}" value="${j}">&nbsp;${t}</label>`).join("")}
+    <div class="fb" id="fb${i}"></div></div>`).join("");
+}
+function checkQuiz() {
+  QUIZ.forEach((x,i) => {
+    const sel = document.querySelector(`input[name=q${i}]:checked`);
+    const fb = $("fb"+i);
+    if (!sel) { fb.className="fb"; fb.textContent="Pick an answer."; return; }
+    const ok = parseInt(sel.value) === x.c;
+    fb.className = "fb " + (ok ? "ok" : "bad");
+    fb.textContent = (ok ? "✔ Correct. " : "✘ Not quite. ") + x.why;
+  });
+}
+
+init();
+</script>
+</body>
+</html>
